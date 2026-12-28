@@ -62,7 +62,7 @@ const views = {
     <button onclick="punch('out')" ${!D.today || D.today[3] ? 'disabled' : ''}>ลงเวลาออก</button></div>`,
   ลางาน: () => `<div class="row">${D.balance.map(b =>
       `<div class="box" style="flex:1"><small>${b.type}</small><br><b>${b.left}</b> / ${b.quota}</div>`).join('')}</div>
-    <select id="type">D.balance.map(b => b.type), 'ลากิจไม่รับค่าจ้าง'].map(t => `<option>${t}</option>`).join('')}</select>
+    <select id="type">${D.balance.map(b => b.type).map(t => `<option>${t}</option>`).join('')}</select>
     <div class="row"><label>ตั้งแต่<input type="date" id="start"></label><label>ถึง<input type="date" id="end"></label></div>
     <input id="reason" placeholder="เหตุผล"><button onclick="ask('ลา')">ส่งใบลา</button>`,
   โอที: () => `<label>วันที่ทำโอที<input type="date" id="start"></label>
