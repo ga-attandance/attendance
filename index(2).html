@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ลงเวลาและลางาน</title>
+<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+<style>
+:root{--bg:#f3f6f5;--card:#fff;--ink:#14302b;--sub:#5d706c;--main:#0b6e5a;--line:#d5e0dd;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1a18;--card:#182523;--ink:#e6f0ee;--sub:#9db1ad;--main:#2a9d83;--line:#2c3f3b;color-scheme:dark}}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "IBM Plex Sans Thai",system-ui,sans-serif;padding:12px 12px 72px}
+h1{font-size:18px;margin:0 0 8px}
+#clock{font-size:52px;font-weight:700;text-align:center;font-variant-numeric:tabular-nums}
+.box{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:8px}
+input,select,button{box-sizing:border-box;width:100%;font:inherit;padding:9px;margin:3px 0;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
+button{background:var(--main);border-color:var(--main);color:#fff;font-weight:600}
+button:disabled{opacity:.4}
+.row{display:flex;gap:8px}
+small{color:var(--sub)}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav button{background:none;border:0;color:var(--sub)}
+nav button.on{color:var(--main)}
+</style>
+</head>
+<body>
+<h1 id="who">กำลังโหลด…</h1>
+<main id="view"></main>
+<nav id="nav" hidden></nav>
+<script>
+const LIFF_ID = 'ใส่ LIFF ID';
+const API = 'ใส่ URL ของ Apps Script (ลงท้าย /exec)';
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let D, tab = 'ลงเวลา', busy = false;
+
+async function api(body) {
+  const res = await fetch(API, { method: 'POST', body: JSON.stringify({ ...body, idToken: liff.getIDToken() }) });
+  const j = await res.json();
+  if (!j.ok) throw new Error(j.error);
+  return j.data;
+}
+async function send(body, done) {
+  if (busy) return;
+  busy = true; document.body.style.opacity = .5;
+  try {
+    const r = await api(body);
+    D = r === true ? await api({ action: 'home' }) : r;
+    render(); if (done) alert(done);
+  } catch (e) { alert(e.message); }
+  busy = false; document.body.style.opacity = 1;
+}
+
+const item = (title, detail, extra = '') =>
+  `<div class="box"><b>${esc(title)}</b><br><small>${esc(detail)}</small>${extra}</div>`;
+const reqText = r => `${r[5]}${r[6] !== r[5] ? ' ถึง ' + r[6] : ''}, ${r[7]} ${r[1] === 'ลา' ? 'วัน' : 'ชม.'} ${r[8]}`;
+
+const views = {
+  ลงเวลา: () => `<div class="box"><div id="clock"></div>
+    <small>${D.today ? `เข้า ${esc(D.today[2])} (${esc(D.today[4])}) ออก ${esc(D.today[3] || '-')}` : 'วันนี้ยังไม่ได้ลงเวลา'}</small>
+    <button onclick="punch('in')" ${D.today ? 'disabled' : ''}>ลงเวลาเข้า</button>
+    <button onclick="punch('out')" ${!D.today || D.today[3] ? 'disabled' : ''}>ลงเวลาออก</button></div>`,
+  ลางาน: () => `<div class="row">${D.balance.map(b =>
+      `<div class="box" style="flex:1"><small>${b.type}</small><br><b>${b.left}</b> / ${b.quota}</div>`).join('')}</div>
+    <select id="type">${[...D.balance.map(b => b.type), 'ลากิจไม่รับค่าจ้าง'].map(t => `<option>${t}</option>`).join('')}</select>
+    <div class="row"><label>ตั้งแต่<input type="date" id="start"></label><label>ถึง<input type="date" id="end"></label></div>
+    <input id="reason" placeholder="เหตุผล"><button onclick="ask('ลา')">ส่งใบลา</button>`,
+  โอที: () => `<label>วันที่ทำโอที<input type="date" id="start"></label>
+    <div class="row"><label>เริ่ม<input type="time" id="from"></label><label>เลิก<input type="time" id="to"></label></div>
+    <input id="reason" placeholder="งานที่ทำ"><button onclick="ask('โอที')">ส่งคำขอโอที</button>`,
+  ประวัติ: () => '<h1>คำขอลาและโอที</h1>' +
+    (D.requests.map(r => item(`${r[4]} : ${r[9]}`, reqText(r))).join('') || '<small>ยังไม่มีคำขอ</small>') +
+    '<h1>การลงเวลา</h1>' +
+    (D.attendance.map(a => item(a[0], `เข้า ${a[2]} ออก ${a[3] || '-'} ${a[4]}`)).join('') || '<small>ยังไม่มีข้อมูล</small>'),
+  อนุมัติ: () => D.pending.map(r => item(`${r[3]} ขอ${r[1]} ${r[4]}`, reqText(r),
+      `<div class="row"><button onclick="decide('${esc(r[0])}',true)">อนุมัติ</button>
+       <button onclick="decide('${esc(r[0])}',false)">ไม่อนุมัติ</button></div>`)).join('') || '<small>ไม่มีคำขอค้าง</small>'
+};
+
+function render() {
+  if (!D) {
+    $('#who').textContent = 'ลงทะเบียนครั้งแรก';
+    $('#view').innerHTML = `<input id="code" placeholder="รหัสลงทะเบียนที่ได้จากหัวหน้า">
+      <button onclick="send({action:'register',code:$('#code').value})">ลงทะเบียน</button>`;
+    return;
+  }
+  $('#who').textContent = `${D.name} (${D.dept})`;
+  $('#nav').hidden = false;
+  $('#nav').innerHTML = Object.keys(views).filter(t => t !== 'อนุมัติ' || D.boss)
+    .map(t => `<button class="${t === tab ? 'on' : ''}" onclick="tab='${t}';render()">${t}</button>`).join('');
+  $('#view').innerHTML = views[tab]();
+  tick();
+}
+function tick() {
+  if ($('#clock')) $('#clock').textContent = new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+}
+setInterval(tick, 1000);
+
+function punch(type) {
+  navigator.geolocation.getCurrentPosition(
+    p => send({ action: 'clock', type, lat: p.coords.latitude, lng: p.coords.longitude }, 'บันทึกเวลาแล้ว'),
+    () => alert('กรุณาเปิดตำแหน่ง (GPS) และอนุญาตให้ LINE ใช้งาน'),
+    { enableHighAccuracy: true, timeout: 15000 });
+}
+function ask(kind) {
+  const v = id => $('#' + id)?.value;
+  send({ action: 'request', kind, type: v('type'), start: v('start'), end: v('end'),
+    from: v('from'), to: v('to'), reason: v('reason') }, 'ส่งคำขอแล้ว');
+}
+const decide = (id, approve) => send({ action: 'decide', id, approve });
+
+(async () => {
+  try {
+    await liff.init({ liffId: LIFF_ID });
+    if (!liff.isLoggedIn()) return liff.login();
+    if (liff.getDecodedIDToken().exp * 1000 < Date.now()) { liff.logout(); return liff.login(); }
+    D = await api({ action: 'home' });
+    render();
+  } catch (e) { $('#who').textContent = 'เปิดไม่สำเร็จ: ' + e.message; }
+})();
+</script>
+</body>
+</html>
